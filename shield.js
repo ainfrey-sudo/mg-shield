@@ -1,7 +1,7 @@
 /* ---------------------------------------------------------------
    MG shield: метки js_ok, атрибуция и отсев мусора для mandaringarden.ru
    Проект Tilda 23972386
-   Для внешнего подключения (GitHub + jsDelivr) — без тегов <script>
+   v2: проверки только на отправку + счётчик реального ввода
    --------------------------------------------------------------- */
 (function () {
   var LIVE = ['form2128572181','form2140000791','form2118761221','form2139128781'];
@@ -28,13 +28,14 @@
   var BAD_MAIL = ['gmai.com','.ry','jhgiojkrk.ru','mailinator.com','grr.la',
                   'guerrillamail','10minutemail','tempmail','internet.ru'];
 
-  var MIN_MS = 3000, MIN_MOVES = 3;
+  var MIN_MS = 1500, MIN_KEYS = 1;
   var HONEY = 'company_web_' + Math.floor(Math.random() * 100000);
-  var CID = '', t0 = Date.now(), moves = 0;
+  var CID = '', t0 = Date.now(), typed = 0;
 
-  document.addEventListener('mousemove', function () { moves++; }, true);
-  document.addEventListener('touchmove', function () { moves++; }, true);
-  document.addEventListener('scroll',    function () { moves++; }, true);
+  /* считаем реальный ввод: нажатия клавиш и autofill.
+     Бот, который ставит значение программно, не даёт ни одного события. */
+  document.addEventListener('keydown', function (e) { if (e.isTrusted) typed++; }, true);
+  document.addEventListener('input',   function (e) { if (e.isTrusted) typed++; }, true);
 
   function ms() { try { return Math.round(performance.now()); } catch (e) { return 0; } }
   function val(f, n) { var el = f.querySelector('[name="' + n + '"]'); return el ? el.value : ''; }
@@ -145,21 +146,29 @@
     } catch (e) {}
   }
 
-  function formOf(el) {
-    if (!el || !el.closest) return null;
-    var btn = el.closest('.t-submit');
-    if (btn) { var f = btn.closest('form'); if (f) return f; }
-    return el.closest('form');
-  }
-
   function activate(e) {
     try {
-      var f = formOf(e.target);
-      if (!f) return;
-      prep(f);
-      if (LIVE.indexOf(f.id) === -1) return;   /* служебные формы не фильтруем */
+      var t = e.target;
+      if (!t || !t.closest) return;
 
+      var btn = t.closest('.t-submit');
+      var isSubmit = false, f = null;
+
+      if (btn) {
+        f = btn.closest('form');
+        isSubmit = true;
+      } else {
+        f = t.closest('form');
+        if (f && (e.key === 'Enter' || e.keyCode === 13)) isSubmit = true;
+      }
+      if (!f) return;
+
+      prep(f);
+      if (LIVE.indexOf(f.id) === -1) return;
       fill(f);
+
+      /* обычные клики по полям ничего не проверяют */
+      if (!isSubmit) return;
 
       var phoneEl = f.querySelector('[name="Phone"]') || f.querySelector('[name="phone"]');
       var phone = phoneEl ? normPhone(phoneEl.value) : '';
@@ -172,7 +181,7 @@
       /* автоматизация */
       var hard = botHard();
       if (hard) { kill = true; why = 'автоматизация: ' + hard; }
-      if (!kill && e && e.isTrusted === false) { kill = true; why = 'синтетический клик'; }
+      if (!kill && e.isTrusted === false) { kill = true; why = 'синтетический клик'; }
       if (!kill && trap && trap.value) { kill = true; why = 'honeypot'; }
 
       /* телефон: только мобильные РФ */
@@ -194,16 +203,16 @@
       /* площадка */
       if (!kill && site && BLOCK_SITES.indexOf(site) !== -1) { kill = true; why = 'площадка ' + site; }
 
-      /* поведение */
+      /* поведение: время на странице и реальный ввод */
       if (!kill && (Date.now() - t0) < MIN_MS) { kill = true; why = 'слишком быстро'; }
-      if (!kill && moves < MIN_MOVES)          { kill = true; why = 'нет движений'; }
+      if (!kill && typed < MIN_KEYS)           { kill = true; why = 'нет ввода в поля'; }
 
       var rep = phone ? repeats(phone) : 1;
 
       if (kill) {
         e.preventDefault();
         e.stopImmediatePropagation();
-        if (phoneEl) { phoneEl.style.borderColor = '#c0392b'; phoneEl.value = ''; phoneEl.focus(); }
+        if (phoneEl) { phoneEl.style.borderColor = '#c0392b'; phoneEl.focus(); }
         console.log('MG shield:', why);
         return;
       }
@@ -212,7 +221,7 @@
       if (tooMany()) {
         e.preventDefault();
         e.stopImmediatePropagation();
-        if (phoneEl) { phoneEl.value = ''; phoneEl.style.borderColor = '#c0392b'; phoneEl.focus(); }
+        if (phoneEl) { phoneEl.style.borderColor = '#c0392b'; phoneEl.focus(); }
         console.log('MG shield: лимит отправок с браузера');
         return;
       }
