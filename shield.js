@@ -1,14 +1,16 @@
 /* MG shield — минимальная версия.
-   Во время заполнения формы НИЧЕГО в неё не добавляет и фокус не трогает.
-   Служебные поля дописываются один раз — в момент отправки. */
+   Во время заполнения формы ничего не трогает и фокус не перехватывает.
+   Служебные поля дописываются один раз — в момент отправки.
+   Причина отказа показывается прямо под полем телефона. */
 (function () {
-  try { console.log('MG shield: минимальная версия загружена'); } catch (e) {}
+  try { console.log('MG shield: версия с показом причины'); } catch (e) {}
 
   var BLOCK_PHONES = [
-    '79152110792',
+    '79152110792','79773925505','79055816252','79997511343','79260266663',
+    '79955852753','79955843325','79001684044','79014683303','79824876805',
+    '79082409070','79999999999','74951427419','74951423284',
     '79638585888','79635858889','79638582458','79638585858',
-    '79299999877','79999999999','79162646663',
-    '74967128172','74951427419'
+    '79299999877','79162646663','74967128172'
   ];
   var BLOCK_PREFIXES = ['999'];
   var BLOCK_SITES = [
@@ -19,7 +21,7 @@
   var BAD_MAIL = ['gmai.com','.ry','jhgiojkrk.ru','mailinator.com','grr.la',
                   'guerrillamail','10minutemail','tempmail','internet.ru'];
 
-  var MIN_MS = 1500, MIN_KEYS = 1;
+  var MIN_MS = 1000, MIN_KEYS = 1;
   var CID = '', t0 = Date.now(), typed = 0;
 
   document.addEventListener('keydown', function (e) { if (e.isTrusted) typed++; }, true);
@@ -56,18 +58,6 @@
     } catch (e) { return 1; }
   }
 
-  function tooMany() {
-    try {
-      var s = JSON.parse(localStorage.getItem('mg_sent') || '[]');
-      var now = Date.now();
-      s = s.filter(function (t) { return now - t < 3600000; });
-      if (s.length >= 2) return true;
-      s.push(now);
-      localStorage.setItem('mg_sent', JSON.stringify(s));
-      return false;
-    } catch (e) { return false; }
-  }
-
   function botHard() {
     try {
       if (navigator.webdriver) return 'webdriver';
@@ -77,6 +67,24 @@
       for (var i = 0; i < cdp.length; i++) { if (cdp[i] in window) return 'cdp'; }
     } catch (e) {}
     return '';
+  }
+
+  function showReason(f, phoneEl, text) {
+    try {
+      var box = f.querySelector('.mg-shield-reason');
+      if (!box) {
+        box = document.createElement('div');
+        box.className = 'mg-shield-reason';
+        box.style.cssText = 'margin:8px 0 0;font-size:13px;line-height:1.4;color:#c0392b;';
+        var anchor = (phoneEl && phoneEl.parentNode) ? phoneEl.parentNode : f;
+        anchor.appendChild(box);
+      }
+      box.textContent = text;
+    } catch (e) {}
+  }
+
+  function clearReason(f) {
+    try { var b = f.querySelector('.mg-shield-reason'); if (b) b.parentNode.removeChild(b); } catch (e) {}
   }
 
   function onSend(e) {
@@ -106,33 +114,27 @@
       if (!kill && e.isTrusted === false) { kill = true; why = 'синтетический клик'; }
 
       if (!kill && phone) {
-        if (!/^79\d{9}$/.test(phone)) { kill = true; why = 'не мобильный РФ'; }
-        else if (BLOCK_PHONES.indexOf(phone) !== -1) { kill = true; why = 'чёрный список'; }
-        else if (BLOCK_PREFIXES.some(function (p) { return phone.indexOf('7' + p) === 0; })) { kill = true; why = 'префикс ' + phone.slice(1, 4); }
+        if (!/^79\d{9}$/.test(phone)) { kill = true; why = 'не мобильный номер РФ'; }
+        else if (BLOCK_PHONES.indexOf(phone) !== -1) { kill = true; why = 'номер в чёрном списке'; }
+        else if (BLOCK_PREFIXES.some(function (p) { return phone.indexOf('7' + p) === 0; })) { kill = true; why = 'номер начинается на ' + phone.slice(1, 4); }
         else if (/^(\d)\1+$/.test(phone)) { kill = true; why = 'номер-фейк'; }
         else if (/9999999999|1234567890|0000000000/.test(phone)) { kill = true; why = 'шаблонный номер'; }
       }
       if (!kill && email && BAD_MAIL.some(function (d) { return email.indexOf(d) !== -1; })) { kill = true; why = 'мусорная почта'; }
       if (!kill && site && BLOCK_SITES.indexOf(site) !== -1) { kill = true; why = 'площадка ' + site; }
       if (!kill && (Date.now() - t0) < MIN_MS) { kill = true; why = 'слишком быстро'; }
-      if (!kill && typed < MIN_KEYS) { kill = true; why = 'нет ввода в поля'; }
+      if (!kill && typed < MIN_KEYS) { kill = true; why = 'поля заполнены без ввода'; }
 
       if (kill) {
         e.preventDefault();
         e.stopImmediatePropagation();
         if (phoneEl) phoneEl.style.borderColor = '#c0392b';
+        showReason(f, phoneEl, 'Заявка не отправлена: ' + why);
         console.log('MG shield: отсечено —', why);
         return;
       }
 
-      if (tooMany()) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        if (phoneEl) phoneEl.style.borderColor = '#c0392b';
-        console.log('MG shield: лимит отправок с браузера');
-        return;
-      }
-
+      clearReason(f);
       var rep = phone ? repeats(phone) : 1;
       add(f, 'js_ok', String(Math.round((window.performance && performance.now) ? performance.now() : 0)));
       add(f, 'trust', (rep >= 3 || !CID) ? 'red' : (rep === 2 ? 'yellow' : 'green'));
