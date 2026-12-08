@@ -1,9 +1,10 @@
-/* MG shield — минимальная версия.
-   Во время заполнения формы ничего не трогает и фокус не перехватывает.
-   Служебные поля дописываются один раз — в момент отправки.
-   Причина отказа показывается прямо под полем телефона. */
+/* MG shield v4
+   - счётчик повторов больше не задваивается (одна отправка = один раз)
+   - площадка извлекается только как домен
+   - новые мусорные площадки из декабрьской выгрузки
+   Во время заполнения формы ничего не трогает. */
 (function () {
-  try { console.log('MG shield: версия с показом причины'); } catch (e) {}
+  try { console.log('MG shield: v4'); } catch (e) {}
 
   var BLOCK_PHONES = [
     '79152110792','79773925505','79055816252','79997511343','79260266663',
@@ -14,7 +15,8 @@
   ];
   var BLOCK_PREFIXES = ['999'];
   var BLOCK_SITES = [
-    'kto-zvonili.ru','dzen.ru','ya.ru','yandex.ru','gismeteo.ru',
+    'kto-zvonili.ru','dzen.ru','m.dzen.ru','igroutka.ru','gorodzovet.ru',
+    'pikabu.ru','games.pikabu.ru','gismeteo.ru','ya.ru','yandex.ru',
     'tgstickers.su','tlgrms.ru','files.student-it.ru','delo-ruk-moih.ru',
     'com.svcapp.magic.new','forms.yandex.ru','24calc.ru','testua.ru','insta-stories.ru'
   ];
@@ -42,19 +44,27 @@
   }
 
   function srcSite() {
-    var u = location.href, m;
-    if ((m = u.match(/_s:([A-Za-z0-9\.\-]+)/))) return m[1].toLowerCase();
-    if ((m = u.match(/[?&]roistat_referrer=([^&#]+)/))) return decodeURIComponent(m[1]).toLowerCase();
-    if ((m = u.match(/[?&]utm_source=([^&#]+)/))) return decodeURIComponent(m[1]).toLowerCase();
-    return '';
+    var u = location.href, m, s = '';
+    if ((m = u.match(/_s:([A-Za-z0-9\.\-]+)/))) s = m[1];
+    else if ((m = u.match(/[?&]roistat_referrer=([^&#]+)/))) s = decodeURIComponent(m[1]);
+    else if ((m = u.match(/[?&]utm_source=([^&#]+)/))) s = decodeURIComponent(m[1]);
+    s = String(s).toLowerCase();
+    if (!s || s.indexOf('.') === -1) return '';
+    return s;
   }
 
+  /* считаем номер один раз за визит: повторные попытки и двойные события не задваивают */
   function repeats(phone) {
     try {
-      var s = JSON.parse(localStorage.getItem('mg_repeat') || '{}');
-      s[phone] = (s[phone] || 0) + 1;
-      localStorage.setItem('mg_repeat', JSON.stringify(s));
-      return s[phone];
+      var store = JSON.parse(localStorage.getItem('mg_repeat') || '{}');
+      var counted = JSON.parse(sessionStorage.getItem('mg_counted') || '{}');
+      if (phone && !counted[phone]) {
+        store[phone] = (store[phone] || 0) + 1;
+        counted[phone] = 1;
+        localStorage.setItem('mg_repeat', JSON.stringify(store));
+        sessionStorage.setItem('mg_counted', JSON.stringify(counted));
+      }
+      return store[phone] || 1;
     } catch (e) { return 1; }
   }
 
@@ -101,6 +111,11 @@
         f = t.closest('form');
       }
       if (!f) return;
+
+      /* защита от двойного срабатывания (клик + Enter) */
+      if (f.dataset.mgBusy === '1') return;
+      f.dataset.mgBusy = '1';
+      setTimeout(function () { f.dataset.mgBusy = ''; }, 2000);
 
       var phoneEl = f.querySelector('[name="Phone"]') || f.querySelector('[name="phone"]');
       var phone = phoneEl ? normPhone(phoneEl.value) : '';
